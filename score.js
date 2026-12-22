@@ -19,10 +19,26 @@ const NC = (() => {
    })
    return {title:s.title,bpm:s.bpm,steps:s.steps,events:s.events.map(e=>[...e]).sort(byTime)}
  }
- function merge(songs,title=songs[0]?.title) {
+ function merge(songs,title) {
    if(!songs.length)throw Error('선택된 파일이 없습니다.')
    if(songs.some(s=>s.bpm!==songs[0].bpm))throw Error('파일들의 BPM이 다릅니다. 템포를 먼저 맞춰 주세요.')
+   if(title===undefined){
+     title=songs[0].title
+     const base=title.slice(0,title.lastIndexOf(' · '))
+     if(songs.length>1&&base.trim()&&songs.every(s=>{
+       const part=s.title.slice(base.length+3)
+       return s.title===base+' · '+part&&s.events.every(e=>track(e[1])===part||
+         (part==='melody'&&!['drums','bass'].includes(track(e[1]))))
+     }))title=base
+   }
    return check({title,bpm:songs[0].bpm,steps:Math.max(...songs.map(s=>s.steps)),events:songs.flatMap(s=>s.events)})
+ }
+ function overlay(current,songs,mode='layer'){
+   const input=merge(songs)
+   const key=mode==='part'?e=>track(e[1]):e=>e[1]
+   const changed=new Set(input.events.map(key))
+   const keep=mode==='layer'?current.events:current.events.filter(e=>!changed.has(key(e)))
+   return merge([{...current,events:keep},input],current.title)
  }
  function subset(s,from=0,to=s.steps,id='all'){
    return check({title:s.title,bpm:s.bpm,steps:to-from,events:s.events.filter(e=>e[0]>=from&&e[0]<to&&(id==='all'||track(e[1])===id||e[1]===id)).map(([t,...rest])=>[t-from,...rest])})
@@ -87,7 +103,7 @@ const NC = (() => {
    }
    return check({title:'새벽 산책',bpm:108,steps:128,events})
  }
- return {drums,names,labels,voices,track,check,merge,split,subset,zip,read,demo}
+ return {drums,names,labels,voices,track,check,merge,overlay,split,subset,zip,read,demo}
 })()
 if(typeof module!=='undefined')module.exports=NC
 

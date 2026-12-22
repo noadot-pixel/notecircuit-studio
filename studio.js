@@ -48,7 +48,7 @@ function context(){
  if(ac.state==='suspended')ac.resume()
 }
 const openHats=new Set()
-function hit([,k,m,v],t){
+function hit([,k,m,v],t,output=master){
  const f=440*2**((m-69)/12),power=v/127
  function tone(type,hz,end,dur,g,delay=0,band=0){
   let n,gain=ac.createGain(),a=t+delay
@@ -56,7 +56,7 @@ function hit([,k,m,v],t){
   else {n=ac.createOscillator();n.type=type;n.frequency.setValueAtTime(hz,a);if(end)n.frequency.exponentialRampToValueAtTime(end,a+dur*.6)}
   if(band){let filter=ac.createBiquadFilter();filter.type='highpass';filter.frequency.value=band;n.connect(filter);filter.connect(gain)}else n.connect(gain)
   gain.gain.setValueAtTime(.0001,a);gain.gain.exponentialRampToValueAtTime(g*power,a+.004);gain.gain.exponentialRampToValueAtTime(.0001,a+dur)
-  gain.connect(master);n.start(a);n.stop(a+dur+.005)
+  gain.connect(output);n.start(a);n.stop(a+dur+.005)
   if(k==='hat_open'){openHats.add(n);n.onended=()=>openHats.delete(n)}
  }
  if(N.drums.includes(k)){
@@ -77,8 +77,19 @@ function hit([,k,m,v],t){
  }
 }
 function audition(e){context();hit(e,ac.currentTime+.01)}
-function halt(reset=false){
- if(run){clearInterval(run.timer);run=null}
+function halt(reset=false,natural=false){
+ if(run){
+  clearInterval(run.timer)
+  if(!natural){
+   run.output.gain.setTargetAtTime(0,ac.currentTime,.003)
+   const next=run.queue.find(x=>x.at>ac.currentTime)?.n??run.next
+   if(!reset){
+    pos=next>=(loop?Math.min(s.steps,16*(to+1)):s.steps)?(loop?16*from:0):next
+    if(bar!==pos>>4){bar=pos>>4;fit();grid();draw()}
+   }
+  }
+  run=null;tick()
+ }
  $('play').innerHTML=icon('play');$('play').setAttribute('aria-label','재생')
  if(reset){pos=loop?from*16:0;bar=pos>>4;fit();paint()}
 }
@@ -87,16 +98,19 @@ function transport(){
  context()
  if(loop&&(pos<from*16||pos>to*16+15))pos=from*16
  $('play').innerHTML=icon('pause');$('play').setAttribute('aria-label','일시 정지')
- const state=run={next:pos,at:ac.currentTime+.03}
+ const state=run={next:pos,at:ac.currentTime+.03,output:ac.createGain(),queue:[]}
+ state.output.connect(master)
  function pump(){
   if(run!==state)return
   while(state.at<ac.currentTime+.095){
    const end=loop?Math.min((to+1)*16,s.steps):s.steps
-   if(state.next>=end){if(loop)state.next=from*16;else{if(ac.currentTime>=state.at)halt(true);return}}
+   if(state.next>=end){if(loop)state.next=from*16;else{if(ac.currentTime>=state.at)halt(true,true);return}}
+   if(state.at<ac.currentTime-.2)state.at=ac.currentTime+.03
    let n=state.next++, at=state.at
-   if(at<ac.currentTime-.2){state.at=ac.currentTime+.03;continue}
-   for(let e of cache.get(n)||[])if(audible(group(e)))hit(e,at)
-   if(metro&&n%4===0)hit([n,'bit',n%16?83:90,40],at)
+   state.queue=state.queue.filter(x=>x.at>ac.currentTime)
+   state.queue.push({n,at})
+   for(let e of cache.get(n)||[])if(audible(group(e)))hit(e,at,state.output)
+   if(metro&&n%4===0)hit([n,'bit',n%16?83:90,40],at,state.output)
    setTimeout(()=>{if(run!==state)return;pos=n;if(bar!==n>>4){bar=n>>4;fit();grid();draw()}tick()},Math.max(0,1000*(at-ac.currentTime)))
    state.at+=15/s.bpm
   }
@@ -148,7 +162,7 @@ function tracks(){
 }
 function paint(){
  cache=new Map();for(let e of s.events){if(!cache.has(e[0]))cache.set(e[0],[]);cache.get(e[0]).push(e)}
- $('title').value=s.title;$('title').style.width=(Math.min(42,Array.from(s.title).reduce((n,c)=>n+(c.charCodeAt(0)>255?1:.61),.6)))+'em'
+ $('title').value=s.title;fitTitle()
  $('info').textContent=bars()+' 마디  ·  '+s.events.length.toLocaleString()+' 음'
  $('bpm').value=s.bpm;$('total').textContent='/ '+bars()+' 마디';$('bar').max=bars()
  $('undo').disabled=!undo.length;$('redo').disabled=!redo.length
@@ -180,10 +194,9 @@ function grid(){
    if(e)pad.style.setProperty('--power',(32+e[3]*.53)+'%')
    if(hits.length>1)pad.textContent='×'+hits.length
    pad.onpointerenter=()=>$('cursor').textContent=label
-   const add=[t,k,m,+$('vel').value]
    let long,held=false
-   pad.onclick=()=>{if(held)return;try{commit(()=>{if(e)s.events.splice(s.events.indexOf(e),1);else s.events.push(add)});if(!e)audition(add)}catch(err){say(err.message)}}
-   function edit(){modal('음표 수정',field('음높이 · MIDI','mid',e?.[2]??m,18,102)+field('세기','power',e?.[3]??add[3],1,127),'적용',()=>{
+   pad.onclick=()=>{if(held)return;const add=[t,k,m,+$('vel').value];try{commit(()=>{if(e)s.events.splice(s.events.indexOf(e),1);else s.events.push(add)});if(!e)audition(add)}catch(err){say(err.message)}}
+   function edit(){modal('음표 수정',field('음높이 · MIDI','mid',e?.[2]??m,18,102)+field('세기','power',e?.[3]??+$('vel').value,1,127),'적용',()=>{
     let v=[t,k,+$('mid').value,+$('power').value]
     commit(()=>{if(e)s.events.splice(s.events.indexOf(e),1);s.events.push(v)});audition(v)
    })}
@@ -194,15 +207,16 @@ function grid(){
   }
  })
 }
-const field=(label,id,v,min,max)=>'<label>'+label+'<input id="'+id+'" required type="number" min="'+min+'" max="'+max+'" value="'+v+'"></label>'
+const field=(label,id,v,min,max)=>'<label>'+label+'<input id="'+id+'" required type="number" step="'+(id==='newbpm'?'0.1':'1')+'" min="'+min+'" max="'+max+'" value="'+v+'"></label>'
 function modal(title,body,action,onSubmit){
+ if(run)halt()
  const d=$('modal');$('heading').textContent=title;$('content').innerHTML=body;$('ok').textContent=action;$('err').textContent=''
  $('form').onsubmit=async ev=>{ev.preventDefault();$('ok').disabled=true;try{await onSubmit();d.close()}catch(e){$('err').textContent=e.message||'내용을 다시 확인하세요.'}finally{$('ok').disabled=false}}
  d.showModal()
 }
 $('cancel').onclick=$('x').onclick=()=>$('modal').close()
 function fileDialog(append,files){
- modal(append?'파트 파일 합치기':'악보 불러오기','<p>'+(append?'현재 곡의 첫 마디에 맞춰 여러 파트를 겹칩니다. 같은 음이 두 번 들어가지 않도록 확인하세요.':'전체 악보 하나 또는 여러 파트의 JSON을 선택하세요. 기존 악보는 실행 취소로 돌아갈 수 있습니다.')+'</p><label>NoteCircuit JSON · 스튜디오 파트 ZIP<input type="file" id="files" accept=".json,.zip" multiple></label><label>또는 JSON 붙여넣기<textarea id="preview" rows="4" placeholder="클립보드의 악보를 붙여넣으세요"></textarea></label><p class="note">여러 파일은 같은 BPM이어야 합니다. 긴 곡의 끝에 맞춰 길이가 유지됩니다.</p>',append?'합치기':'불러오기',async()=>{
+ modal(append?'파트 파일 합치기':'악보 불러오기','<p>'+(append?'첫 마디를 맞춰 합칩니다. 교체하면 해당 악기의 기존 음은 모든 마디에서 지워집니다.':'전체 악보 하나 또는 여러 파트의 JSON을 선택하세요. 기존 악보는 실행 취소로 돌아갈 수 있습니다.')+'</p>'+(append?'<label>합치는 방법<select id="joinMode"><option value="voice">같은 악기 교체 · 킥과 스네어 등 개별 처리</option><option value="part">같은 파트 교체 · 드럼 전체를 한 파트로 처리</option><option value="layer">기존 음을 유지하고 겹치기</option></select></label>':'')+'<label>NoteCircuit JSON · 스튜디오 파트 ZIP<input type="file" id="files" accept=".json,.zip" multiple></label><label>또는 JSON 붙여넣기<textarea id="preview" rows="4" placeholder="클립보드의 악보를 붙여넣으세요"></textarea></label><p class="note">여러 파일은 같은 BPM이어야 합니다. 긴 곡의 끝에 맞춰 길이가 유지됩니다.</p>',append?'합치기':'불러오기',async()=>{
    const chosen=[...$('files').files],raw=$('preview').value.trim()
    if(chosen.length>32||chosen.reduce((n,f)=>n+f.size,0)>16777216)throw Error('최대 32개, 합계 16 MiB까지 선택하세요.')
    if(raw&&chosen.length)throw Error('파일 선택과 붙여넣기 중 한 가지를 사용하세요.')
@@ -212,7 +226,7 @@ function fileDialog(append,files){
     try{songs.push(...N.read(new Uint8Array(await f.arrayBuffer())))}catch(err){throw Error(f.name+' · '+err.message)}
    }
    if(!songs.length)throw Error('파일을 고르거나 JSON을 붙여넣으세요.')
-   let merged=N.merge(append?[s,...songs]:songs)
+   let merged=append?N.overlay(s,songs,$('joinMode').value):N.merge(songs)
    load(merged);say(songs.length+'개 악보 · '+merged.events.length+'음 불러옴')
  })
  if(files)$('files').files=files
@@ -222,7 +236,7 @@ function download(data,name,type){
  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000)
 }
 function save(){
- modal('악보 내보내기','<label>내보낼 내용<select id="what"><option value="all">전체 합주 · JSON</option><option value="one">선택한 파트 · '+N.names[current]+' JSON</option><option value="parts">파트별 분리 · ZIP</option><option value="each">드럼도 악기별로 분리 · ZIP</option></select></label><label>파일명 · 영문 소문자, 숫자, _ 또는 -<input id="filename" required pattern="[a-z0-9_\\-]{1,30}" maxlength="30" value="my_song"></label><div class="line">'+field('시작 마디','a',loop?from+1:1,1,bars())+field('끝 마디','z',loop?to+1:bars(),1,bars())+'</div><p id="summary"></p><p class="note">전체 마디를 선택하면 앞부분의 쉼표가 유지됩니다. 게임에서는 ZIP을 풀고 JSON을 config/notecircuit/songs에 넣으세요. M과 S는 미리듣기에만 적용됩니다.</p>','다운로드',()=>{
+ modal('악보 내보내기','<label>내보낼 내용<select id="what"><option value="all">전체 합주 · JSON</option><option value="one">선택한 파트 · '+N.names[current]+' JSON</option><option value="parts">파트별 분리 · ZIP</option><option value="each">드럼도 악기별로 분리 · ZIP</option></select></label><label>파일명 · 영문 소문자, 숫자, _ 또는 -<input id="filename" required pattern="[a-z0-9_\\-]{1,30}" maxlength="30" value="my_song"></label><div class="line">'+field('시작 마디','a',1,1,bars())+field('끝 마디','z',bars(),1,bars())+'</div>'+(loop?'<button type="button" id="useLoop">반복 구간만 선택 · '+(from+1)+'~'+(to+1)+'마디</button>':'')+'<p id="summary"></p><p class="note">전체 마디를 선택하면 앞부분의 쉼표가 유지됩니다. 게임에서는 ZIP을 풀고 JSON을 config/notecircuit/songs에 넣으세요. M과 S는 미리듣기에만 적용됩니다.</p>','다운로드',()=>{
    const mode=$('what').value,name=$('filename').value
    if(!/^[a-z0-9_-]{1,30}$/.test(name)||/^(con|prn|nul|aux|com\d|lpt\d)$/.test(name))throw Error('다른 파일명을 사용해 주세요.')
    let part=chosen()
@@ -232,6 +246,7 @@ function save(){
  })
  function chosen(){return N.subset(s,(+$('a').value-1)*16,Math.min(s.steps,+$('z').value*16),$('what').value==='one'?current:'all')}
  function refresh(){try{let p=chosen();$('summary').textContent=p.events.length+'음 · '+p.steps+'칸 · '+(p.steps*15/p.bpm).toFixed(1)+'초'}catch{$('summary').textContent='선택한 구간에 음이 없습니다.'}}
+ if(loop)$('useLoop').onclick=()=>{$('a').value=from+1;$('z').value=to+1;refresh()}
  $('what').onchange=$('a').oninput=$('z').oninput=refresh;refresh()
 }
 $('open').onclick=()=>fileDialog(false);$('merge').onclick=()=>fileDialog(true);$('save').onclick=save
@@ -251,11 +266,12 @@ $('trackadd').onclick=()=>{
 $('title').onchange=()=>{let v=$('title').value.trim();if(v)commit(()=>s.title=v);else paint()}
 $('rename').onclick=()=>{$('title').focus();$('title').select()}
 $('title').onfocus=()=>$('title').style.width='20em'
-$('title').onblur=()=>paint()
+$('title').onblur=fitTitle
+function fitTitle(){$('title').style.width=(Math.min(42,Array.from(s.title).reduce((n,c)=>n+(c.charCodeAt(0)>255?1:.61),.6)))+'em'}
 $('bpm').onchange=()=>commit(()=>s.bpm=clamp(Math.round(Number($('bpm').value)*10)/10,20,300))
 $('bar').onchange=()=>go(Math.round(+$('bar').value)-1)
 $('prev').onclick=()=>go(bar-1);$('next').onclick=()=>go(bar+1)
-$('add').onclick=()=>{if(bars()===2048)return say('최대 2,048마디입니다.');commit(()=>{s.steps=(bars()+1)*16;bar=bars()-1;pos=bar*16;loop=false})}
+$('add').onclick=()=>{if(bars()===2048)return say('최대 2,048마디입니다.');halt();commit(()=>{s.steps=(bars()+1)*16;bar=bars()-1;pos=bar*16;loop=false})}
 $('start').onclick=()=>{loop=false;go(0)}
 $('play').onclick=transport;$('stop').onclick=()=>halt(true)
 $('loop').onclick=()=>{loop=!loop;if(loop)from=to=bar;paint();if(run)go(bar)}
