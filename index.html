@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#12131a">
+<title>NoteCircuit Studio · 소리 블록 악보 편집기</title>
+<link rel="icon" href="mark.svg"><link rel="stylesheet" href="studio.css">
+<script defer src="score.js"></script><script defer src="studio.js"></script>
+</head><body>
+<header><div class="wrap top">
+<h1><img src="mark.svg" alt="">NoteCircuit <span>Studio</span></h1>
+<nav><button id="help" title="사용법" aria-label="사용법" data-i="help"></button><button id="new" data-i="plus">새 악보</button><button id="open" data-i="open">불러오기</button><button id="save" data-i="down" class="hot">내보내기</button></nav>
+</div></header>
+<main class="wrap">
+<section class="title"><div><div class="over">SONG &nbsp; / &nbsp; <span id="info"></span></div><div class="line"><input id="title" maxlength="80" aria-label="곡 제목"><button id="rename" data-i="pen" title="제목 바꾸기" aria-label="제목 바꾸기"></button></div></div>
+<div class="line mini"><span id="status"></span><button id="undo" data-i="undo" title="실행 취소" aria-label="실행 취소"></button><button id="redo" data-i="redo" title="다시 실행" aria-label="다시 실행"></button></div></section>
+<section class="panel transport">
+<div class="controls"><button id="start" data-i="start" title="처음으로" aria-label="처음으로"></button><button id="play" class="play" title="재생 / 일시 정지" data-i="play" aria-label="재생"></button><button id="stop" data-i="stop" title="정지" aria-label="정지"></button><button id="loop" data-i="loop" title="구간 반복" aria-label="구간 반복"></button><button id="metro" data-i="metro" title="메트로놈" aria-label="메트로놈"></button></div>
+<div class="clock"><b id="time">00:00.0</b><span id="beat"></span></div>
+<label class="tempo"><input id="bpm" type="number" min="20" max="300" step="0.1" aria-label="BPM"> BPM</label>
+<div class="line barpick"><button id="prev" data-i="left" aria-label="이전 마디"></button><label><input id="bar" type="number" min="1" aria-label="현재 마디"><span id="total"></span></label><button id="next" data-i="right" aria-label="다음 마디"></button><button id="add" title="끝에 마디 추가" data-i="plus" aria-label="마디 추가"></button></div>
+<div id="repeat" hidden><label>반복 시작 <input type="number" id="in" min="1"></label><label>끝 <input type="number" id="out" min="1"></label><button id="thisbar">현재 마디만</button></div>
+<div id="timeline"><canvas id="overview" aria-label="곡 전체 타임라인"></canvas><div id="pointer"></div></div>
+</section>
+<section class="work">
+<aside class="panel"><div class="section"><h2>파트 <small id="num"></small></h2><button id="trackadd" data-i="plus">추가</button></div>
+<div id="tracks"></div><button id="merge" class="dash" data-i="open">파트 파일 합치기</button>
+<div class="level"><label for="vol" data-i="sound">미리듣기</label><output id="amt"></output><input id="vol" type="range" value="64" min="0" max="100"></div></aside>
+<article class="panel">
+<div class="section"><h2><i id="dot"></i><span id="part"></span><small id="current"></small></h2>
+<div class="line edits"><button id="first" title="파트의 첫 음으로 이동">첫 음</button><button id="copy" data-i="copy">복사</button><button id="paste" data-i="paste" disabled>붙여넣기</button><button id="clear" data-i="bin" title="현재 마디에서 선택한 파트 지우기" aria-label="현재 마디 비우기"></button></div></div>
+<div class="tools"><div class="line"><label for="vel">세기</label><input type="range" min="1" max="127" value="94" id="vel"><output id="vval">94</output></div><div id="pitch" class="line"><button id="lower">−12</button><button id="focus">음역 맞춤</button><button id="higher">+12</button></div><span id="quant">4/4 &nbsp; · &nbsp; 1/16</span></div>
+<div class="scroll"><div id="grid"></div></div>
+<footer><span id="hint">클릭으로 입력·삭제 &nbsp; / &nbsp; 우클릭으로 세기·음높이 수정</span><span id="cursor"></span></footer>
+</article></section>
+<div class="foot"><span data-i="lock">악보는 이 브라우저에서만 처리됩니다.</span><span>Space &nbsp; 재생 &nbsp; &nbsp; ← → &nbsp; 마디 이동 &nbsp; &nbsp; Ctrl Z &nbsp; 실행 취소</span></div>
+</main>
+<dialog id="modal"><form id="form"><div class="section"><h2 id="heading"></h2><button type="button" id="x" data-i="x" aria-label="닫기"></button></div><div id="content"></div><p id="err" role="alert"></p><div class="bottom"><button id="cancel" type="button">취소</button><button id="ok" type="submit" class="hot">확인</button></div></form></dialog>
+<div id="toast" role="status"></div>
+</body></html>
