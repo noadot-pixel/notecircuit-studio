@@ -30,11 +30,17 @@ function commit(fn){
 function history(src,dst){if(!src.length)return;halt();dst.push(snapshot());restore(src.pop());muted.clear();solo.clear();persist();paint()}
 function load(song,parts=tracksFor(song)){
  halt();muted.clear();solo.clear();loop=false
- commit(()=>{s=song;list=parts;current=list[0];pos=bar=from=0;to=bars()-1;fit()})
+ commit(()=>{s=song;list=parts;current=list.find(k=>s.events.some(e=>e[0]<16&&group(e)===k))||list[0];pos=bar=from=0;to=bars()-1;fit()})
 }
 function fit(){
  let ns=s.events.filter(e=>group(e)===current), local=ns.filter(e=>e[0]>>4===bar)
- if(local.length)ns=local
+ if(local.length){
+  const pitches=local.map(e=>e[2]),center=(Math.min(...pitches)+Math.max(...pitches))/2+6
+  const windows=Array.from({length:73},(_,i)=>i+30)
+  const score=h=>1000*pitches.filter(m=>h>=m&&m>=h-12).length-Math.abs(center-h)
+  hi=windows.reduce((best,h)=>score(h)>score(best)?h:best,30)
+  return
+ }
  hi=clamp((ns.length?Math.round(ns.reduce((a,e)=>a+e[2],0)/ns.length):current==='bass'?36:64)+6,30,102)
 }
 let ac,master,noise,limiter,run=null
@@ -123,7 +129,7 @@ function go(b,p=b*16){
  fit();paint();if(playing)transport()
 }
 function tick(){
- const t=pos*15/s.bpm
+ const t=Math.round(pos*150/s.bpm)/10
  $('time').textContent=String(Math.floor(t/60)).padStart(2,'0')+':'+(t%60).toFixed(1).padStart(4,'0')
  $('beat').textContent=[(pos>>4)+1,((pos>>2)%4)+1,(pos%4)+1].join(' . ')
  $('pointer').style.left=100*pos/s.steps+'%'
@@ -179,12 +185,14 @@ function grid(){
  g.className=drum?'':'pitched';g.innerHTML='<div>1 / 16</div>'
  const rows=drum?N.drums:Array.from({length:13},(_,i)=>hi-i)
  const local=s.events.filter(e=>e[0]>>4===bar&&group(e)===current)
- const outside=local.filter(e=>e[2]>hi||e[2]<hi-12).length
- $('hint').textContent=!drum&&outside?'현재 음역 밖에 '+outside+'음이 있습니다. ±12로 이동하세요.':'클릭으로 입력·삭제  /  우클릭 또는 길게 눌러 수정'
+ const extra=drum?[]:[...new Set(local.map(e=>e[2]).filter(m=>m>hi||m<hi-12))]
+ if(extra.length){rows.push(...extra);rows.sort((a,b)=>b-a)}
+ g.classList.toggle('wide',rows.length>15)
+ $('hint').textContent=extra.length?'색이 다른 음이름은 기본 음역 밖의 음입니다. ±12로 음역을 옮길 수 있습니다.':'클릭으로 입력·삭제  /  우클릭 또는 길게 눌러 수정'
  for(let i=0;i<16;i++)g.insertAdjacentHTML('beforeend','<div data-t="'+i+'" class="'+(i%4?'':'barline')+'">'+[1+(i>>2),'e','&','a'][i%4]+'</div>')
  rows.forEach((row,i)=>{
   let b=document.createElement('button'),name=drum?N.labels[i]:pitch(row),k=drum?row:current,m=drum?60:row
-  b.className='pitch';b.innerHTML='<span>▶</span>'+name;b.title='미리듣기 '+name;b.onclick=()=>audition([0,k,m,+$('vel').value]);g.append(b)
+  b.className='pitch'+(extra.includes(m)?' extra':'');b.innerHTML='<span>▶</span>'+name;b.title='미리듣기 '+name;b.onclick=()=>audition([0,k,m,+$('vel').value]);g.append(b)
   for(let col=0;col<16;col++){
    let t=bar*16+col,hits=local.filter(e=>e[0]===t&&e[1]===k&&(drum||e[2]===m)),e=hits[0]
    let pad=document.createElement('button'),label=name+' · '+(col+1)+'칸'+(e?' · 세기 '+e[3]:'')
